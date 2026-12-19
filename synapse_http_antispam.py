@@ -7,7 +7,14 @@ from synapse.api.errors import Codes, HttpResponseException
 from synapse.events.utils import format_event_for_client_v2
 from synapse.module_api import NOT_SPAM, EventBase, ModuleApi, SimpleHttpClient, UserProfile
 
+try:
+    from synapse.module_api import ALLOW
+except ImportError:
+    ALLOW = "ALLOW"
+
 logger = logging.getLogger(__name__)
+
+OPT_IN_CALLBACKS = {"user_may_join_restricted_room"}
 
 
 class HTTPAntispam:
@@ -29,7 +36,9 @@ class HTTPAntispam:
             with open(auth_file) as f:
                 self._headers["Authorization"] = [f"Bearer {f.read().strip()}"]
         callbacks = {}
-        all_callbacks = [x for x in dir(self) if not x.startswith("_")]
+        all_callbacks = [
+            x for x in dir(self) if not x.startswith("_") and x not in OPT_IN_CALLBACKS
+        ]
         enabled_callbacks = config.get("enabled_callbacks", all_callbacks)
         for callback in enabled_callbacks:
             callbacks[callback] = getattr(self, callback)
@@ -75,7 +84,7 @@ class HTTPAntispam:
         except Exception:
             logger.exception("Error in async callback (POST %s)", url)
 
-    async def _do_request(self, path: str, data: dict):
+    async def _do_request(self, path: str, data: dict, allow_action: bool = False):
         url = f"{self._url}/{path}"
         try:
             if self._async.get(path, False):
@@ -86,7 +95,9 @@ class HTTPAntispam:
                     data,
                 )
             else:
-                await self._http_client.post_json_get_json(url, data, self._headers)
+                resp = await self._http_client.post_json_get_json(url, data, self._headers)
+                if allow_action and isinstance(resp, dict) and resp.get("action") == "allow":
+                    return ALLOW
             return NOT_SPAM
         except HttpResponseException as e:
             try:
@@ -130,6 +141,17 @@ class HTTPAntispam:
                 "user": user,
                 "room": room,
             },
+        )
+
+    async def user_may_join_restricted_room(self, user: str, room: str, join_rules: dict):
+        return await self._do_request(
+            "user_may_join_restricted_room",
+            {
+                "user": user,
+                "room": room,
+                "join_rules": join_rules,
+            },
+            allow_action=True,
         )
 
     async def user_may_invite(self, inviter: str, invitee: str, room_id: str):

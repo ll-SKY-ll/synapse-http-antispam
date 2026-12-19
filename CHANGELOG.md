@@ -1,3 +1,9 @@
+# unreleased
+
+* Added support for `user_may_join_restricted_room` callback, which allows the
+  antispam server to allow or reject joins to rooms with restricted join rules.
+  The callback must be enabled explicitly in `enabled_callbacks`.
+
 # v0.5.1 (2026-08-13)
 
 * Fixed async callbacks, which Synapse broke in v1.140.

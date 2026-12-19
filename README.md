@@ -70,7 +70,8 @@ modules:
         check_event_for_spam: true
 ```
 
-If `enabled_callbacks` is not specified, all callbacks will be enabled.
+If `enabled_callbacks` is not specified, all callbacks will be enabled, except
+`user_may_join_restricted_room`, which must be listed explicitly.
 
 See <https://element-hq.github.io/synapse/v1.126/modules/spam_checker_callbacks.html>
 for the list of available callbacks. All callbacks except `check_media_file_for_spam`,
@@ -90,6 +91,13 @@ If the server returns a non-JSON response or if the request fails, the module
 will fail closed and reject the callback with an `M_UNKNOWN` error by default,
 except for callbacks specified in `fail_open`. Additionally, the `check_event_for_spam`
 callback will fail open by default, unless set to `false` in `fail_open`.
+
+The `user_may_join_restricted_room` callback can additionally allow a join to a
+room with restricted join rules without Synapse checking the room's `allow`
+conditions, by returning a 2xx response containing `"action": "allow"`. Other
+2xx responses leave the decision to Synapse as usual. This callback requires a
+Synapse version which supports it. Like any other callback, it can be made
+async, in which case it can no longer allow or reject joins.
 
 Any callbacks set to `true` in the `async` map will be executed in the background
 and will always return `NOT_SPAM` to Synapse. The response status and data will
