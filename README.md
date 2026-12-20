@@ -68,6 +68,8 @@ modules:
         user_may_join_room: true
       fail_open:
         check_event_for_spam: true
+      restricted_join_allow_types:
+        - org.example.join_gate
 ```
 
 If `enabled_callbacks` is not specified, all callbacks will be enabled, except
@@ -98,6 +100,13 @@ conditions, by returning a 2xx response containing `"action": "allow"`. Other
 2xx responses leave the decision to Synapse as usual. This callback requires a
 Synapse version which supports it. Like any other callback, it can be made
 async, in which case it can no longer allow or reject joins.
+
+By default, `user_may_join_restricted_room` is forwarded for every join to a room
+with restricted join rules. If `restricted_join_allow_types` is set, it is only
+forwarded if the room's `allow` list contains an entry with one of the listed
+types. For all other rooms, the module returns `NOT_SPAM` without making a
+request, so the next module or Synapse itself decides. The list must not be
+empty.
 
 Any callbacks set to `true` in the `async` map will be executed in the background
 and will always return `NOT_SPAM` to Synapse. The response status and data will

@@ -6,6 +6,7 @@ import string
 from synapse.api.errors import Codes, HttpResponseException
 from synapse.events.utils import format_event_for_client_v2
 from synapse.module_api import NOT_SPAM, EventBase, ModuleApi, SimpleHttpClient, UserProfile
+from synapse.module_api.errors import ConfigError
 
 try:
     from synapse.module_api import ALLOW
@@ -24,6 +25,7 @@ class HTTPAntispam:
     _headers: dict[str, list[str]]
     _fail_open: dict[str, bool]
     _async: dict[str, bool]
+    _restricted_join_allow_types: frozenset[str] | None
 
     def __init__(self, config: dict, api: ModuleApi) -> None:
         self._api = api
@@ -52,6 +54,20 @@ class HTTPAntispam:
         self._async = {
             **config.get("async", {}),
         }
+        allow_types = config.get("restricted_join_allow_types")
+        if allow_types is None:
+            self._restricted_join_allow_types = None
+        elif (
+            isinstance(allow_types, list)
+            and allow_types
+            and all(isinstance(t, str) for t in allow_types)
+        ):
+            self._restricted_join_allow_types = frozenset(allow_types)
+        else:
+            raise ConfigError(
+                "restricted_join_allow_types must be a non-empty list of strings",
+                ("restricted_join_allow_types",),
+            )
         api.register_spam_checker_callbacks(**callbacks)
         if config.get("do_ping"):
             api.run_as_background_process("synapse_http_antispam_ping", self._do_ping)
@@ -143,7 +159,20 @@ class HTTPAntispam:
             },
         )
 
+    def _should_forward_restricted_join(self, join_rules: dict) -> bool:
+        if self._restricted_join_allow_types is None:
+            return True
+        allow = join_rules.get("allow")
+        if not isinstance(allow, list):
+            return False
+        return any(
+            isinstance(entry, dict) and entry.get("type") in self._restricted_join_allow_types
+            for entry in allow
+        )
+
     async def user_may_join_restricted_room(self, user: str, room: str, join_rules: dict):
+        if not self._should_forward_restricted_join(join_rules):
+            return NOT_SPAM
         return await self._do_request(
             "user_may_join_restricted_room",
             {
